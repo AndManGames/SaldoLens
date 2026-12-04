@@ -6,7 +6,7 @@ SaldoLens ist ein deutschsprachiges, lokales Finanzdashboard für Windows. Impor
 
 [![CI](https://github.com/AndManGames/SaldoLens/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AndManGames/SaldoLens/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AndManGames/SaldoLens?include_prereleases)](https://github.com/AndManGames/SaldoLens/releases)
-[![Python-Version im CI-Workflow](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAndManGames%2FSaldoLens%2Fmain%2F.github%2Fworkflows%2Fci.yml&query=%24.jobs.windows-tests.steps%5B1%5D.with.python-version&label=Python&color=3776ab)](https://github.com/AndManGames/SaldoLens/blob/main/.github/workflows/ci.yml)
+[![Python-Version im CI-Workflow](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAndManGames%2FSaldoLens%2Fmain%2F.github%2Fworkflows%2Fci.yml&query=%24.env.PYTHON_VERSION&label=Python&color=3776ab)](https://github.com/AndManGames/SaldoLens/blob/main/.github/workflows/ci.yml)
 [![MIT-Lizenz](https://img.shields.io/github/license/AndManGames/SaldoLens)](LICENSE)
 
 ## Schnellstart unter Windows
