@@ -1,6 +1,6 @@
 import unittest
 from datetime import date
-from monthly_average import monthly_basis, monthly_windows
+from monthly_average import coverage_months, monthly_basis, monthly_windows
 from audit_finances import audit_monthly
 
 
@@ -30,3 +30,61 @@ class MonthlyAverageTest(unittest.TestCase):
         result=monthly_basis(partial,{'2025-01'},'2025-01-01','2025-03-20')
         self.assertEqual(result,dict(requested=3,months=2,complete=1,provisional=True,unreviewed=1))
         self.assertEqual(monthly_basis([],set(),'2025-01-01','2025-01-31')['months'],0)
+
+    def test_mid_month_boundaries_and_export_gaps_exclude_partial_months(self):
+        today = date(2024, 8, 10)
+        periods = [
+            dict(account='mid_start', start='2024-05-10', end='2024-07-31'),
+            dict(account='mid_end', start='2024-05-01', end='2024-07-15'),
+            dict(account='gapped', start='2024-05-01', end='2024-06-14'),
+            dict(account='gapped', start='2024-06-17', end='2024-07-31'),
+            dict(account='adjacent', start='2024-05-01', end='2024-06-15'),
+            dict(account='adjacent', start='2024-06-16', end='2024-07-31'),
+        ]
+        cov = coverage_months(
+            periods,
+            ['mid_start', 'mid_end', 'gapped', 'adjacent'],
+            today,
+        )
+        self.assertEqual(cov['mid_start'], ['2024-06', '2024-07'])
+        self.assertEqual(cov['mid_end'], ['2024-05', '2024-06'])
+        self.assertEqual(cov['gapped'], ['2024-05', '2024-07'])
+        self.assertEqual(cov['adjacent'], ['2024-05', '2024-06', '2024-07'])
+
+        # An export running through month-end is still partial when `today` is mid-month.
+        clamped = coverage_months(
+            [dict(account='live', start='2024-05-01', end='2024-07-31')],
+            ['live'],
+            date(2024, 7, 20),
+        )
+        self.assertEqual(clamped['live'], ['2024-05', '2024-06'])
+
+    def test_incomplete_coverage_across_year_boundary(self):
+        today = date(2025, 2, 15)
+        periods = [
+            dict(account='A', start='2024-10-01', end='2024-12-15'),
+            dict(account='A', start='2024-12-18', end='2025-02-10'),
+            dict(account='B', start='2024-12-15', end='2025-01-31'),
+        ]
+        cov = coverage_months(periods, ['A', 'B'], today)
+        self.assertEqual(cov['A'], ['2024-10', '2024-11', '2025-01'])
+        self.assertEqual(cov['B'], ['2025-01'])
+
+        tx = [
+            dict(id=1, account='A', day='2024-11-12', analysis_amounts=[10000, 0, 0, 10000], status='active', reviewed=True, cost='', category=''),
+            dict(id=2, account='A', day='2024-12-20', analysis_amounts=[0, 4000, 0, -4000], status='active', reviewed=True, cost='Fixkosten', category='Fixkosten'),
+            dict(id=3, account='A', day='2025-01-08', analysis_amounts=[10000, 3000, 0, 7000], status='active', reviewed=True, cost='Fixkosten', category='Fixkosten'),
+        ]
+        view = dict(accounts=['A'], periods=periods[:2], tx=tx, costs=['Fixkosten'])
+        result = monthly_windows(view, today)
+        scope = result['scopes']['A']
+        self.assertEqual(scope['covered'], ['2024-10', '2024-11', '2025-01'])
+
+        w3 = scope['windows'][3]
+        self.assertEqual((w3['start'], w3['end']), ('2024-11-01', '2025-01-31'))
+        self.assertEqual((w3['requested'], w3['complete'], w3['months'], w3['provisional']), (3, 2, 3, True))
+
+        # Without active observations in the gapped December month, `months` matches `complete`.
+        only_excluded = [dict(day='2024-12-20', status='excluded', reviewed=True)]
+        basis = monthly_basis(only_excluded, set(scope['covered']), '2024-11-01', '2025-01-31')
+        self.assertEqual(basis, dict(requested=3, months=2, complete=2, provisional=True, unreviewed=0))
