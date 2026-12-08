@@ -84,3 +84,120 @@ class AnalyticsTest(unittest.TestCase):
                 self.assertEqual((s['status'],s['kind']),('Abgelehnt','Abonnement'))
                 change(db,dict(op='analysis-contract',series=sid,value='Bestätigt'))
                 self.assertEqual(next(s['kind'] for s in dashboard(db)['series'] if s['id']==sid),'Abonnement')
+
+    def test_series_integer_cent_and_rounding_edge_cases(self):
+        from analytics import reprice, series_for
+        # One-cent and non-divisible-by-12 amounts document Python's round-half-to-even
+        # expectation on integer cents for `monthly = round(last * annual / 12)`.
+        cases = [
+            ('EinCentQuartal', [('2025-01-04', 1), ('2025-04-04', 1), ('2025-07-05', 1)], 'Quartalsweise', 4, 0, 4),
+            ('HalbGeradeAb', [('2024-01-05', 30), ('2025-01-05', 30)], 'Jährlich', 1, 2, 30),     # 30/12 = 2.5 -> 2
+            ('HalbGeradeAuf', [('2024-02-05', 18), ('2025-02-05', 18)], 'Jährlich', 1, 2, 18),    # 18/12 = 1.5 -> 2
+            ('NeunNeunNeun', [('2025-01-04', 999), ('2025-04-04', 999), ('2025-07-05', 999)], 'Quartalsweise', 4, 333, 3996),
+        ]
+        rows = []
+        for merchant_name, entries, _, _, _, _ in cases:
+            for day, cents in entries:
+                rows.append(dict(
+                    id=len(rows) + 1,
+                    day=day,
+                    cents=-cents,
+                    account='Girokonto 1',
+                    merchant=merchant_name,
+                    party=merchant_name,
+                    memo='Vertrag',
+                    category='Versicherungen / Beiträge',
+                    merchant_source='Normalisierte Gegenpartei',
+                    status='active',
+                    flow_kind='household',
+                ))
+        by_merchant = {s['merchant']: s for s in series_for(rows)}
+        for merchant_name, entries, cadence, annual, expected_monthly, expected_yearly in cases:
+            s = by_merchant[merchant_name]
+            self.assertEqual(s['cadence'], cadence)
+            self.assertEqual(s['annual'], annual)
+            self.assertIsInstance(s['last'], int)
+            self.assertIsInstance(s['monthly'], int)
+            self.assertIsInstance(s['yearly'], int)
+            self.assertEqual(s['last'], entries[-1][1])
+            self.assertEqual(s['monthly'], expected_monthly)
+            self.assertEqual(s['yearly'], expected_yearly)
+
+        # reprice preserves exact integer cents and signed delta when a newer booking is appended.
+        quarterly = by_merchant['EinCentQuartal']
+        extended = [
+            dict(id=101, day='2025-01-04', cents=-1),
+            dict(id=102, day='2025-04-04', cents=-1),
+            dict(id=103, day='2025-07-05', cents=-1),
+            dict(id=104, day='2025-10-05', cents=-2),
+        ]
+        repriced = reprice(quarterly, extended)
+        self.assertEqual((repriced['last'], repriced['yearly'], repriced['monthly'], repriced['change']), (2, 8, 1, 1))
+
+    def test_cent_totals_stay_exact_across_category_flow_and_cost_changes(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / 'review.sqlite3'
+            # Classic binary-float traps (0.01, 0.10, 0.20, 19.99) plus income and refund across two accounts.
+            (root / 'a.csv').write_bytes(modern(
+                A,
+                dated('100,01', 2, party='Arbeitgeber', memo='Gehalt'),
+                dated('-0,01', 3, party='Baeckerei', memo='Ein Cent'),
+                dated('-0,10', 4, party='Lidl', memo='Zehn Cent'),
+                dated('-0,20', 5, party='Lidl', memo='Zwanzig Cent'),
+                dated('-19,99', 6, party='Versand', memo='Bestellung'),
+                dated('-50,05', 8, party='Broker', memo='ETF Sparplan'),
+                dated('-25,00', 10, party='Eigenes Konto', memo='Umbuchung Extern'),
+            ))
+            (root / 'b.csv').write_bytes(modern(
+                B,
+                dated('0,09', 12, party='Zinsgutschrift', memo='Zinsen'),
+                dated('-0,03', 13, party='Apotheke', memo='Drei Cent'),
+            ))
+            bootstrap(path, root)
+            with closing(existing_ledger(path)) as db:
+                initial = dashboard(db)
+                by_memo = {r['memo']: r['id'] for r in initial['tx']}
+                # Exact integer-cent totals before any classification changes.
+                self.assertEqual(sum(r['analysis_amounts'][0] for r in initial['tx']), 10010)
+                self.assertEqual(sum(r['analysis_amounts'][1] for r in initial['tx']), 9538)
+                self.assertEqual(sum(r['analysis_amounts'][2] for r in initial['tx']), 0)
+                self.assertEqual(sum(r['analysis_amounts'][3] for r in initial['tx']), 472)
+
+                # Classify household expenses and savings expense; verify exact cent conservation.
+                apply(db, dict(op='classify', ids=[by_memo['Ein Cent'], by_memo['Zehn Cent'], by_memo['Zwanzig Cent']], category='Alltag / Lebensmittel'))
+                apply(db, dict(op='classify', ids=[by_memo['Bestellung']], category='Alltag / Shopping'))
+                apply(db, dict(op='classify', ids=[by_memo['Drei Cent']], category='Gesundheit / Apotheke & Behandlung'))
+                apply(db, dict(op='classify', ids=[by_memo['ETF Sparplan']], category='Finanzen / Sparen & Anlage'))
+                after_saving = dashboard(db)
+                self.assertEqual(sum(r['analysis_amounts'][0] for r in after_saving['tx']), 10010)
+                self.assertEqual(sum(r['analysis_amounts'][1] for r in after_saving['tx']), 4533)
+                self.assertEqual(sum(r['analysis_amounts'][2] for r in after_saving['tx']), 5005)
+                self.assertEqual(sum(r['analysis_amounts'][3] for r in after_saving['tx']), 472)
+
+                # Reclassify external transfer to own account: drops from household expense without losing net cashflow.
+                apply(db, dict(op='external-transfer', id=by_memo['Umbuchung Extern'], own_account='Girokonto Extern', confirmed_own=True))
+                after_own = dashboard(db)
+                self.assertEqual(sum(r['analysis_amounts'][1] for r in after_own['tx']), 2033)
+                self.assertEqual(sum(r['analysis_amounts'][2] for r in after_own['tx']), 5005)
+                self.assertEqual(sum(r['analysis_amounts'][3] for r in after_own['tx']), 472)
+
+                # Reclassifying a cost bucket moves exact integer cents between buckets while preserving total expense.
+                cost_totals_before = {
+                    k: sum(r['analysis_amounts'][1] for r in after_own['tx'] if r['cost'] == k)
+                    for k in after_own['costs']
+                }
+                self.assertEqual(sum(cost_totals_before.values()), 2033)
+                self.assertEqual(cost_totals_before['Regelmäßig variabel'], 34)  # 1 + 10 + 20 + 3 cents
+                self.assertEqual(cost_totals_before['Unregelmäßig'], 1999)
+
+                change(db, dict(op='analysis-cost', ids=[by_memo['Bestellung']], value='Fixkosten'))
+                after_cost = dashboard(db)
+                cost_totals_after = {
+                    k: sum(r['analysis_amounts'][1] for r in after_cost['tx'] if r['cost'] == k)
+                    for k in after_cost['costs']
+                }
+                self.assertEqual(sum(cost_totals_after.values()), 2033)
+                self.assertEqual(cost_totals_after['Fixkosten'], 1999)
+                self.assertEqual(cost_totals_after['Regelmäßig variabel'], 34)
+                self.assertEqual(cost_totals_after['Unregelmäßig'], 0)

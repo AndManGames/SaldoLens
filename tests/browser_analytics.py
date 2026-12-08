@@ -48,6 +48,21 @@ const contains=(sel,text)=>document.querySelector(sel)?.textContent.includes(tex
   choose('anaAverageMonths',n);
   if(!avg().textContent.includes('1 von '+n+' Kalendermonaten'))throw Error('monthly window coverage '+n);
  }
+ {
+  const originalMonthly=state.monthly, originalAvgMonths=ana.averageMonths;
+  try{
+   const baseScope=state.monthly.scopes[ana.account];
+   const synthCosts=Object.fromEntries(state.costs.map(k=>[k,k==='Fixkosten'?15:0]));
+   const halfCentWindow={start:'2025-01-01',end:'2025-06-30',requested:6,complete:6,months:6,provisional:false,unreviewed:0,income:15,expense:30,surplus:-15,costs:synthCosts};
+   state.monthly={...originalMonthly,scopes:{...originalMonthly.scopes,[ana.account]:{...baseScope,windows:{...baseScope.windows,'6':halfCentWindow}}}};
+   ana.averageMonths='6';renderFinance(false);
+   const normSpace=s=>s.replace(/\u00a0/g,' ').trim();
+   const cards=[...avg().querySelectorAll('.metric strong')].map(el=>normSpace(el.textContent));
+   const fixBtn=[...avg().querySelectorAll('.controls a')].find(a=>a.textContent.startsWith('Fixkosten:'));
+   if(cards[0]!=='0,03 € / Monat'||cards[1]!=='0,05 € / Monat'||cards[2]!=='-0,03 € / Monat')throw Error('half-cent average cards: '+cards.join(' | '));
+   if(!fixBtn||normSpace(fixBtn.textContent)!=='Fixkosten: 0,03 € / Monat')throw Error('half-cent cost average: '+fixBtn?.textContent);
+  }finally{state.monthly=originalMonthly;ana.averageMonths=originalAvgMonths;renderFinance(false);}
+ }
  const averageRange=avg().querySelector('a[data-analytics-filter]').dataset.analyticsFilter;
  for(const unit of ['month','quarter']){
    click(`[data-period-unit=${unit}]`);const start=period()[0];

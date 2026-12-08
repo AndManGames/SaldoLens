@@ -88,3 +88,61 @@ class MonthlyAverageTest(unittest.TestCase):
         only_excluded = [dict(day='2024-12-20', status='excluded', reviewed=True)]
         basis = monthly_basis(only_excluded, set(scope['covered']), '2024-11-01', '2025-01-31')
         self.assertEqual(basis, dict(requested=3, months=2, complete=2, provisional=True, unreviewed=0))
+
+    def test_one_cent_negative_refund_partial_month_and_multi_account_aggregation(self):
+        today = date(2025, 4, 10)
+        periods = [
+            dict(account='A', start='2025-01-01', end='2025-03-31'),
+            dict(account='B', start='2025-02-01', end='2025-03-31'),  # partial coverage for Jan
+        ]
+        # Synthetic one-cent and classic binary-float-trap values (10c + 20c = 30c, refunds as negative expense)
+        # across two accounts and multiple cost buckets, plus an active partial-month observation on B in Jan.
+        rows = [
+            dict(id=1, account='A', day='2025-01-05', analysis_amounts=[1, 0, 0, 1], status='active', reviewed=True, cost='', category='Einkommen / Gehalt'),
+            dict(id=2, account='A', day='2025-01-10', analysis_amounts=[0, 10, 0, -10], status='active', reviewed=True, cost='Regelmäßig variabel', category='Alltag / Lebensmittel'),
+            dict(id=3, account='A', day='2025-01-12', analysis_amounts=[0, 20, 0, -20], status='active', reviewed=True, cost='Regelmäßig variabel', category='Alltag / Lebensmittel'),
+            dict(id=4, account='A', day='2025-02-03', analysis_amounts=[0, 1, 0, -1], status='active', reviewed=True, cost='Fixkosten', category='Wohnen / Miete'),
+            dict(id=5, account='A', day='2025-02-14', analysis_amounts=[0, -5, 0, 5], status='active', reviewed=True, cost='Regelmäßig variabel', category='Alltag / Lebensmittel'),  # refund
+            dict(id=6, account='A', day='2025-03-20', analysis_amounts=[0, 4, 0, -4], status='active', reviewed=True, cost='Unregelmäßig', category='Alltag / Shopping'),
+            dict(id=7, account='B', day='2025-01-18', analysis_amounts=[2, 0, 0, 2], status='active', reviewed=True, cost='', category='Einkommen / Gehalt'),  # partial month observation
+            dict(id=8, account='B', day='2025-02-19', analysis_amounts=[0, 1, 0, -1], status='active', reviewed=True, cost='Fixkosten', category='Wohnen / Miete'),
+            dict(id=9, account='B', day='2025-03-25', analysis_amounts=[0, 99, 0, -99], status='active', reviewed=True, cost='Unregelmäßig', category='Alltag / Shopping'),
+            dict(id=10, account='B', day='2025-03-26', analysis_amounts=[0, 0, 500, -500], status='active', reviewed=True, cost='', category='Finanzen / Sparen & Anlage'),
+        ]
+        costs = ['Fixkosten', 'Regelmäßig variabel', 'Unregelmäßig', 'Unklar']
+        view = dict(accounts=['A', 'B'], periods=periods, tx=rows, costs=costs)
+        monthly = monthly_windows(view, today)
+
+        # Account A: all 3 months covered; exact integer cents with negative refund netted cleanly.
+        w3_a = monthly['scopes']['A']['windows'][3]
+        self.assertEqual((w3_a['requested'], w3_a['complete'], w3_a['months'], w3_a['provisional']), (3, 3, 3, False))
+        self.assertIsInstance(w3_a['income'], int)
+        self.assertIsInstance(w3_a['expense'], int)
+        self.assertIsInstance(w3_a['surplus'], int)
+        self.assertEqual((w3_a['income'], w3_a['expense'], w3_a['surplus']), (1, 30, -29))
+        self.assertEqual(w3_a['costs'], {'Fixkosten': 1, 'Regelmäßig variabel': 25, 'Unregelmäßig': 4, 'Unklar': 0})
+        self.assertEqual(sum(w3_a['costs'].values()), w3_a['expense'])
+
+        # Account B: Jan is not fully covered, but has an active observation so months=3, complete=2, provisional=True.
+        w3_b = monthly['scopes']['B']['windows'][3]
+        self.assertEqual((w3_b['requested'], w3_b['complete'], w3_b['months'], w3_b['provisional']), (3, 2, 3, True))
+        self.assertEqual((w3_b['income'], w3_b['expense'], w3_b['surplus']), (2, 100, -98))
+        self.assertEqual(w3_b['costs'], {'Fixkosten': 1, 'Regelmäßig variabel': 0, 'Unregelmäßig': 99, 'Unklar': 0})
+
+        # Combined scope '' equals exact integer-cent sum of A + B across every bucket.
+        w3_all = monthly['scopes']['']['windows'][3]
+        self.assertEqual((w3_all['requested'], w3_all['complete'], w3_all['months'], w3_all['provisional']), (3, 2, 3, True))
+        self.assertEqual(w3_all['income'], w3_a['income'] + w3_b['income'])
+        self.assertEqual(w3_all['expense'], w3_a['expense'] + w3_b['expense'])
+        self.assertEqual(w3_all['surplus'], w3_a['surplus'] + w3_b['surplus'])
+        self.assertEqual((w3_all['income'], w3_all['expense'], w3_all['surplus']), (3, 130, -127))
+        for bucket in costs:
+            self.assertEqual(w3_all['costs'][bucket], w3_a['costs'][bucket] + w3_b['costs'][bucket])
+        self.assertEqual(sum(w3_all['costs'].values()), w3_all['expense'])
+
+        # Backend windows preserve exact integer cents without pre-rounding averages;
+        # half-cent dashboard presentation rounding (`averageText()` -> `money()` -> `Intl.NumberFormat`)
+        # is verified against the rendered `Monatlicher Durchschnitt` in `tests/browser_analytics.py`.
+        w6_all = monthly['scopes']['']['windows'][6]
+        self.assertEqual((w6_all['income'], w6_all['expense'], w6_all['surplus']), (3, 130, -127))
+        self.assertIsInstance(w6_all['expense'], int)
