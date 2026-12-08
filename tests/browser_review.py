@@ -355,3 +355,84 @@ class BrowserTest(unittest.TestCase):
                     self.assertIn('data-browser-result="workflow-ok"', dom)
                 finally:
                     server.shutdown(); thread.join()
+
+    @unittest.skipUnless(find_chrome(),'Chrome nicht verfügbar: CHROME_BIN setzen')
+    def test_dashboard_and_review_import_surface_partial_warnings_and_mixed_errors(self):
+        import json as _json
+        partial_csv = modern(
+            A,
+            dated('-12,50', 2, party='SynthBaecker', memo='Brotkauf'),
+            '03.01.2025;03.01.2025;Gebucht;Kunde;GEHEIMMEMO;DE99999999999999999999;Ausgang;DE11111111111111111111;UNGUELTIG;;;',
+        ).decode('utf-8-sig')
+        broken_csv = 'ColA;ColB\n1;2\n'
+        import_script = f'''
+const wait = async check => {{
+  for(let i=0;i<120;i++){{if(check())return; await new Promise(r=>setTimeout(r,40));}}
+  throw Error('timeout: ' + (document.querySelector('#notice')?.textContent || ''));
+}};
+(async()=>{{
+  const partialCsv = {_json.dumps(partial_csv)};
+  const brokenCsv = {_json.dumps(broken_csv)};
+  const selectFiles = (input, list) => {{
+    const dt = new DataTransfer();
+    for(const [name, text] of list) dt.items.add(new File([text], name, {{type:'text/csv'}}));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', {{bubbles:true}}));
+  }};
+  if(location.pathname === '/'){{
+    await wait(()=>document.querySelector('#files') && document.querySelector('#content h2'));
+    selectFiles(document.querySelector('#files'), [['partial.csv', partialCsv], ['broken.csv', brokenCsv]]);
+    await wait(()=>{{
+      const n = document.querySelector('#notice')?.textContent || '';
+      return n.includes('Import: 1 neu') && n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('broken.csv');
+    }});
+    const text = document.querySelector('#notice').textContent;
+    if(!text.includes('Buchungskopf nicht gefunden')) throw Error('dashboard missing actionable error: ' + text);
+    if(text.includes('GEHEIMMEMO') || text.includes('DE99999999999999999999')) throw Error('dashboard leaked csv content');
+    await wait(()=>document.body.textContent.includes('12,50'));
+    document.body.dataset.browserResult = 'dashboard-import-ok';
+    return;
+  }}
+  await wait(()=>document.querySelector('#csv') && document.querySelector('#progressPanel h2'));
+  selectFiles(document.querySelector('#csv'), [['partial.csv', partialCsv], ['broken.csv', brokenCsv]]);
+  await wait(()=>{{
+    const n = document.querySelector('#notice')?.textContent || '';
+    return n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('broken.csv');
+  }});
+  const text = document.querySelector('#notice').textContent;
+  if(!text.includes('Buchungskopf nicht gefunden')) throw Error('assistant missing actionable error: ' + text);
+  if(text.includes('GEHEIMMEMO') || text.includes('DE99999999999999999999')) throw Error('assistant leaked csv content');
+  await wait(()=>document.querySelector('#progressPanel h2').textContent.includes('0 von 1'));
+  document.body.dataset.browserResult = 'assistant-import-ok';
+}})().catch(e=>document.body.dataset.browserResult=e.message);
+'''
+        class ImportBrowserHandler(IntegratedHandler):
+            def do_GET(self):
+                path = self.path.split('?', 1)[0]
+                if path in ('/', '/assistant') and self.allowed():
+                    name = 'review.html' if path == '/assistant' else 'index.html'
+                    html = (ROOT / 'web' / name).read_bytes().replace(b'</head>', b'<script defer src="/import-test.js"></script></head>')
+                    self.send(200, html, 'text/html; charset=utf-8')
+                elif path == '/import-test.js' and self.allowed():
+                    self.send(200, import_script.encode(), 'text/javascript')
+                else:
+                    super().do_GET()
+
+        for route, expected in (('/', 'dashboard-import-ok'), ('/assistant', 'assistant-import-ok')):
+            with self.subTest(route=route), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                root = Path(folder); path = root / 'synthetic.sqlite3'
+                bootstrap(path, root)
+                with HTTPServer(('127.0.0.1', 0), ImportBrowserHandler) as server:
+                    server.db_path = path
+                    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+                    try:
+                        res = subprocess.run([
+                            str(find_chrome()), '--headless', '--disable-gpu', '--disable-background-networking',
+                            '--no-first-run', '--no-default-browser-check', f'--user-data-dir={root / "chrome"}',
+                            '--virtual-time-budget=14000', '--dump-dom',
+                            f'http://127.0.0.1:{server.server_port}{route}'
+                        ], capture_output=True, timeout=30)
+                        dom = res.stdout.decode(errors='replace')
+                        self.assertIn(f'data-browser-result="{expected}"', dom)
+                    finally:
+                        server.shutdown(); thread.join()
