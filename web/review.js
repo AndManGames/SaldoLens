@@ -9,7 +9,7 @@ let activeTime=0,lastInput=startTime,clicks=0,keys=0,corrections=0,initialDone;
 function interaction(){const now=performance.now();activeTime+=Math.min(30000,now-lastInput);lastInput=now;}
 async function request(path, opts){const r=await fetch(path,opts);const d=await r.json();if(!r.ok)throw Error(d.error||'Anfrage fehlgeschlagen.');return d;}
 async function load(){state=await request('/review/state');lookup=new Map(state.rows.map(r=>[r.id,r]));initialDone??=state.done;render();}
-async function run(fn,message='Gespeichert.'){if(busy||!state)return;busy=true;$('notice').textContent='Wird verarbeitet …';try{await fn();await load();$('notice').textContent=message;}catch(e){$('notice').textContent=e.message;}finally{busy=false;}}
+async function run(fn,message='Gespeichert.'){if(busy||!state)return;busy=true;$('notice').textContent='Wird verarbeitet …';try{const custom=await fn();await load();$('notice').textContent=typeof custom==='string'?custom:message;}catch(e){$('notice').textContent=e.message;}finally{busy=false;}}
 function post(path,body,headers={}){return request('/review/'+path,{method:'POST',body,headers:{'X-Local-Token':state.token,...headers}});}
 function action(d){offset=0;return run(()=>post('action',JSON.stringify(d)));}
 function title(r){return r.party||r.kind||'Bankbuchung';}
@@ -218,5 +218,5 @@ document.addEventListener('keydown',e=>{if(busy||!state||e.repeat||e.ctrlKey||e.
  if(key==='s')target=$('work').querySelector('[data-op=defer]');if(key==='r')target=$('work').querySelector('[data-op=reject],[data-op=reject-category]');
  if(key==='enter')target=$('work').querySelector('form:not([hidden]) [data-submit]:not([hidden]):not([hidden] *),[data-op=link],[data-op=start]');if(target&&!target.disabled){keys++;interaction();e.preventDefault();target.click();}
 });
-$('csv').addEventListener('change',e=>{const files=[...e.target.files];e.target.value='';if(files.length)run(async()=>{for(const file of files)await post('import',file,{'X-Import-Name':encodeURIComponent(file.name)});},'Import und Analyse abgeschlossen.');});
+$('csv').addEventListener('change',e=>{const files=[...e.target.files];e.target.value='';if(files.length)run(async()=>{const warnings=[];for(const file of files){const res=await post('import',file,{'X-Import-Name':encodeURIComponent(file.name)});if(res?.warning)warnings.push(res.warning);}return warnings.length?warnings.join(' '):'Import und Analyse abgeschlossen.';});});
 load().catch(e=>{$('notice').textContent=e.message;});
