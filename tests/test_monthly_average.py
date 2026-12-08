@@ -140,9 +140,9 @@ class MonthlyAverageTest(unittest.TestCase):
             self.assertEqual(w3_all['costs'][bucket], w3_a['costs'][bucket] + w3_b['costs'][bucket])
         self.assertEqual(sum(w3_all['costs'].values()), w3_all['expense'])
 
-        # Documented average rounding expectation: totals stay exact integer cents and
-        # per-month presentation divides by `months` and rounds at display time (130 / 3 = 43.33...c -> 43c = "0.43").
-        self.assertEqual(round(w3_all['expense'] / w3_all['months']), 43)
-        self.assertEqual(round(w3_all['surplus'] / w3_all['months']), -42)
-        self.assertEqual(f"{round(w3_all['expense'] / w3_all['months']) / 100:.2f}", '0.43')
-        self.assertEqual(f"{round(w3_all['surplus'] / w3_all['months']) / 100:.2f}", '-0.42')
+        # Backend windows preserve exact integer cents without pre-rounding averages;
+        # half-cent dashboard presentation rounding (`averageText()` -> `money()` -> `Intl.NumberFormat`)
+        # is verified against the rendered `Monatlicher Durchschnitt` in `tests/browser_analytics.py`.
+        w6_all = monthly['scopes']['']['windows'][6]
+        self.assertEqual((w6_all['income'], w6_all['expense'], w6_all['surplus']), (3, 130, -127))
+        self.assertIsInstance(w6_all['expense'], int)
