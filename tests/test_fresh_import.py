@@ -103,6 +103,92 @@ class FreshImportTests(unittest.TestCase):
         self.assertEqual(tuple(self.db.execute('SELECT format,encoding,period_start FROM sources').fetchone()),('legacy','cp1252','2025-01-01'))
         self.assertEqual(tuple(self.db.execute('SELECT cents,party FROM bookings').fetchone()),(-123456,'Testbüro'))
 
+    def test_legacy_cp1252_special_characters_and_malformed_inputs(self):
+        header = (
+            f'Kontonummer:;{A} / Girokonto;\n'
+            'Von:;01.01.2025;\n'
+            'Bis:;31.01.2025;\n'
+            'Buchungstag;Wertstellung;Buchungstext;Auftraggeber / Begünstigter;'
+            'Verwendungszweck;Kontonummer;BLZ;Betrag (EUR);Gläubiger-ID;'
+            'Mandatsreferenz;Kundenreferenz;\n'
+        )
+        valid_row = (
+            '02.01.25;03.01.25;Überweisung;'
+            '"Bäckerei Müller & Söhne – Straße 12";'
+            '"ÄÖÜäöüß; Gebühr 5,00 €; § 1 ""Muster"" (A/B)";'
+            '2;12345678;-1.234,56;DE98ZZZ09999999999;MREF-ÄÖÜ-1;KREF-ß-2;\n'
+        )
+        valid_blob = (header + valid_row).encode('cp1252')
+        with self.assertRaises(UnicodeDecodeError):
+            valid_blob.decode('utf-8-sig')
+
+        self.assertTrue(import_source(self.db, 'legacy-special.csv', valid_blob))
+        src = self.db.execute(
+            'SELECT format, encoding, account, period_start, period_end, error '
+            'FROM sources WHERE name = ?',
+            ('legacy-special.csv',),
+        ).fetchone()
+        self.assertEqual(
+            tuple(src),
+            ('legacy', 'cp1252', A[-18:], '2025-01-01', '2025-01-31', None),
+        )
+        row = self.db.execute(
+            'SELECT account, day, value_day, cents, party, memo, kind, peer, refs '
+            'FROM bookings'
+        ).fetchone()
+        self.assertEqual(
+            tuple(row),
+            (
+                A[-18:],
+                '2025-01-02',
+                '2025-01-03',
+                -123456,
+                'Bäckerei Müller & Söhne – Straße 12',
+                'ÄÖÜäöüß; Gebühr 5,00 €; § 1 "Muster" (A/B)',
+                'Überweisung',
+                '123456780000000002',
+                'DE98ZZZ09999999999 / MREF-ÄÖÜ-1 / KREF-ß-2',
+            ),
+        )
+
+        # Undecodable bytes (0x81 is invalid in both UTF-8 and Windows-1252) fail cleanly.
+        undecodable = header.encode('cp1252') + b'04.01.2025;05.01.2025;\x81;Test;Memo;2;12345678;-1,00;;;;\n'
+        self.assertTrue(import_source(self.db, 'legacy-undecodable.csv', undecodable))
+        bad_enc = self.db.execute(
+            'SELECT format, encoding, account, error FROM sources WHERE name = ?',
+            ('legacy-undecodable.csv',),
+        ).fetchone()
+        self.assertEqual(tuple(bad_enc), (None, 'cp1252', None, 'Datei kann nicht dekodiert werden.'))
+
+        # Broken quoting inside cp1252 legacy CSV logs an error without inserting corrupted bookings.
+        broken_quote = (
+            header + '04.01.2025;05.01.2025;Überweisung;"Kaputt;Feld;2;12345678;-9,99;;;;\n'
+        ).encode('cp1252')
+        self.assertTrue(import_source(self.db, 'legacy-broken-quote.csv', broken_quote))
+        bad_csv = self.db.execute(
+            'SELECT format, encoding, error FROM sources WHERE name = ?',
+            ('legacy-broken-quote.csv',),
+        ).fetchone()
+        self.assertEqual(
+            tuple(bad_csv),
+            ('legacy', 'cp1252', 'Ungültige CSV-Struktur; Rest nicht als Buchungen interpretierbar.'),
+        )
+
+        # Malformed row (unescaped semicolons shifting text into Betrag) is recorded as error, not a booking.
+        shifted = (
+            header + '05.01.2025;06.01.2025;Überweisung;Müller;Text;extra;noch;mehr;2;12345678;-9,99;;;;\n'
+        ).encode('cp1252')
+        self.assertTrue(import_source(self.db, 'legacy-shifted.csv', shifted))
+        shifted_row = self.db.execute(
+            'SELECT r.outcome, r.booking_id, r.error FROM source_rows AS r '
+            'JOIN sources AS s ON s.id = r.source_id WHERE s.name = ?',
+            ('legacy-shifted.csv',),
+        ).fetchone()
+        self.assertEqual(tuple(shifted_row), ('error', None, 'Nicht unterstützte Buchungszeile.'))
+
+        # Only the single valid legacy booking exists across all four imports.
+        self.assertEqual(self.db.execute('SELECT count(*) FROM bookings').fetchone()[0], 1)
+
     def test_other_database_never_modified(self):
         with self.assertRaises(ValueError):
             open_ledger(DB)

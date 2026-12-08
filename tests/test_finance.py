@@ -1,3 +1,4 @@
+import csv
 import unittest
 
 from finance import action, auto_transfers, connect, import_csv, parse, snapshot
@@ -24,6 +25,54 @@ class LedgerTests(unittest.TestCase):
         key, start, end, rows = parse(blob)
         self.assertEqual((key,start,end), (A[-18:],'2025-01-01','2025-01-31'))
         self.assertEqual((rows[0][2],rows[0][3],rows[0][6]), (-123456,'Testbüro',B[-18:]))
+
+    def test_legacy_cp1252_special_characters_quoted_semicolon_and_malformed_rejection(self):
+        header = (
+            f'Kontonummer:;{A} / Girokonto;\n'
+            'Von:;01.01.2025;\n'
+            'Bis:;31.01.2025;\n'
+            'Buchungstag;Wertstellung;Buchungstext;Auftraggeber / Begünstigter;'
+            'Verwendungszweck;Kontonummer;BLZ;Betrag (EUR);Gläubiger-ID;'
+            'Mandatsreferenz;Kundenreferenz;\n'
+        )
+        valid_row = (
+            '02.01.25;03.01.25;Lastschrift (SEPA);'
+            '"Bäckerei Müller & Söhne – Straße 12";'
+            '"ÄÖÜäöüß; Gebühr 5,00 €; § 1 ""Muster"" (A/B)";'
+            '2;12345678;-42,50;DE98ZZZ09999999999;MREF-ÄÖÜ-1;KREF-ß-2;\n'
+        )
+        blob = (header + valid_row).encode('cp1252')
+        with self.assertRaises(UnicodeDecodeError):
+            blob.decode('utf-8-sig')
+
+        key, start, end, rows = parse(blob)
+        self.assertEqual((key, start, end), (A[-18:], '2025-01-01', '2025-01-31'))
+        self.assertEqual(len(rows), 1)
+        booking_day, value_day, cents, party, memo, kind, peer, refs = rows[0]
+        self.assertEqual((booking_day, value_day, cents), ('2025-01-02', '2025-01-03', -4250))
+        self.assertEqual(party, 'Bäckerei Müller & Söhne – Straße 12')
+        self.assertEqual(memo, 'ÄÖÜäöüß; Gebühr 5,00 €; § 1 "Muster" (A/B)')
+        self.assertEqual(kind, 'Lastschrift (SEPA)')
+        self.assertEqual(peer, B[-18:])
+        self.assertEqual(refs, 'DE98ZZZ09999999999 / MREF-ÄÖÜ-1 / KREF-ß-2')
+
+        self.assertEqual(import_csv(self.db, blob)['added'], 1)
+        stored = snapshot(self.db)['tx'][0]
+        self.assertEqual((stored['day'], stored['cents']), ('2025-01-02', -4250))
+        self.assertEqual(stored['party'], 'Bäckerei Müller & Söhne – Straße 12')
+        self.assertEqual(stored['memo'], 'ÄÖÜäöüß; Gebühr 5,00 €; § 1 "Muster" (A/B)')
+
+        # Malformed or unsupported legacy inputs must fail cleanly without adding corrupted bookings.
+        bad_cases = [
+            ('unclosed_quote', (header + '04.01.2025;05.01.2025;Überweisung;"Unclosed;Text;;2;12345678;-9,99;;;;\n').encode('cp1252'), csv.Error),
+            ('bad_amount', (header + '04.01.2025;05.01.2025;Überweisung;Testbüro;Zweck;2;12345678;-9,999;;;;\n').encode('cp1252'), ValueError),
+            ('undecodable', header.encode('cp1252') + b'04.01.2025;05.01.2025;\x81;Test;Memo;2;12345678;-1,00;;;;\n', UnicodeDecodeError),
+        ]
+        for label, bad_blob, expected_exc in bad_cases:
+            with self.subTest(case=label):
+                with self.assertRaises(expected_exc):
+                    import_csv(self.db, bad_blob)
+        self.assertEqual(len(snapshot(self.db)['tx']), 1)
 
     def test_import_review_and_idempotence(self):
         first = modern(A,booking('-10,00',memo='A'))
