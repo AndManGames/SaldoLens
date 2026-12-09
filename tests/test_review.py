@@ -317,10 +317,26 @@ class HttpEndToEnd(unittest.TestCase):
                 self.assertEqual(res['added'], 1)
                 self.assertEqual(res['errors'], 1)
                 self.assertIn('1 nicht unterstützte Buchungszeile', res['warning'])
+                self.assertIn('gültige Buchungen wurden übernommen', res['warning'])
                 self.assertNotIn(A, res['warning'])
                 self.assertNotIn(secret_memo, res['warning'])
 
-                # 5. Fully valid import returns errors=0 and warning=None
+                # 5. Supported header with zero valid booking rows does not claim bookings were added
+                all_bad = modern(
+                    A,
+                    dated('-12,345', 7, party='Kaputt 1', memo=secret_memo),
+                    dated('ungueltig', 8, party='Kaputt 2', memo=secret_memo),
+                )
+                bad_res = call('/review/import', all_bad, token)
+                self.assertEqual(bad_res['added'], 0)
+                self.assertEqual(bad_res['errors'], 2)
+                self.assertIn('2 nicht unterstützte Buchungszeile', bad_res['warning'])
+                self.assertIn('keine neuen Buchungen übernommen', bad_res['warning'])
+                self.assertNotIn('gültige Buchungen wurden übernommen', bad_res['warning'])
+                self.assertNotIn(A, bad_res['warning'])
+                self.assertNotIn(secret_memo, bad_res['warning'])
+
+                # 6. Fully valid import returns errors=0 and warning=None
                 clean = call('/review/import', modern(A, dated('-20', 6, party='Sauber')), token)
                 self.assertEqual(clean['added'], 1)
                 self.assertEqual(clean['errors'], 0)

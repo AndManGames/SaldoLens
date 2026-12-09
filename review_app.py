@@ -45,16 +45,22 @@ def format_import_error(error):
     )
 
 
-def format_import_warning(row_errors, source_error):
+def format_import_warning(row_errors, source_error, added=0):
     if source_error:
         return (
             f'Import mit Warnung: {row_errors} fehlerhafte Zeile(n) übersprungen '
             f'({source_error}) Bitte den DKB-CSV-Export unverändert neu herunterladen.'
         )
     if row_errors:
+        if added > 0:
+            return (
+                f'Import mit Warnung: {row_errors} nicht unterstützte Buchungszeile(n) übersprungen; '
+                'gültige Buchungen wurden übernommen. Bitte unvollständige oder bearbeitete Zeilen '
+                'im CSV-Export prüfen.'
+            )
         return (
             f'Import mit Warnung: {row_errors} nicht unterstützte Buchungszeile(n) übersprungen; '
-            'gültige Buchungen wurden übernommen. Bitte unvollständige oder bearbeitete Zeilen '
+            'keine neuen Buchungen übernommen. Bitte unvollständige oder bearbeitete Zeilen '
             'im CSV-Export prüfen.'
         )
     return None
@@ -122,8 +128,9 @@ class ReviewHandler(Handler):
                         JOIN trashed_bookings t ON t.booking_id=r.booking_id WHERE s.sha256=?''',(digest,)).fetchone()[0]
                     row_errors=db.execute('''SELECT count(*) FROM source_rows r JOIN sources s ON s.id=r.source_id
                         WHERE s.sha256=? AND r.outcome='error' ''',(digest,)).fetchone()[0]
-                    warning=format_import_warning(row_errors, source['error'])
-                    result=dict(added=counts['booking']-before['booking'],duplicates=counts['overlap']-before['overlap'],review=counts['suspect']-before['suspect'],known=not imported,trashed=hidden,errors=row_errors,warning=warning)
+                    added=counts['booking']-before['booking']
+                    warning=format_import_warning(row_errors, source['error'], added=added)
+                    result=dict(added=added,duplicates=counts['overlap']-before['overlap'],review=counts['suspect']-before['suspect'],known=not imported,trashed=hidden,errors=row_errors,warning=warning)
                 elif self.path=='/api/action':
                     payload=json.loads(raw); result=change(db,payload) or result
                     if payload['op'] in ('categorize','rule','rule-delete','undo','external-transfer','manual-transfer','release-transfer') or payload['op']=='batch-apply' and payload['field'] in ('category','type'): scan(db)
