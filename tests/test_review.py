@@ -254,5 +254,97 @@ class HttpEndToEnd(unittest.TestCase):
             finally: stop()
             with closing(open_ledger(path)) as db: self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
 
+    def test_import_endpoint_returns_actionable_safe_german_errors_and_row_warnings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'review.sqlite3'
+            (root / 'seed.csv').write_bytes(modern(A, dated('-10', 2, party='Startbuchung')))
+            bootstrap(path, root)
+            server = HTTPServer(('127.0.0.1', 0), ReviewHandler)
+            server.db_path = path
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f'http://127.0.0.1:{server.server_port}'
+
+            def call(route, body=None, token=None):
+                req = Request(base + route, data=body, headers={'X-Local-Token': token} if token else {})
+                with urlopen(req, timeout=5) as res:
+                    return json.loads(res.read())
+
+            try:
+                state = call('/review/state')
+                token = state['token']
+                secret_memo = 'GEHEIMER-VERWENDUNGSZWECK-98765'
+
+                # 1. Missing header -> differentiated German guidance, no leaked CSV/IBAN/memo
+                missing_header = f'Girokonto;{A}\nDatum;Betrag\n02.01.2025;-10,00;{secret_memo}\n'.encode('utf-8-sig')
+                with self.assertRaises(HTTPError) as err:
+                    call('/review/import', missing_header, token)
+                self.assertEqual(err.exception.code, 400)
+                msg = json.loads(err.exception.read())['error']
+                err.exception.close()
+                self.assertIn('Buchungskopf nicht gefunden', msg)
+                self.assertIn('Buchungsdatum', msg)
+                self.assertNotIn(A, msg)
+                self.assertNotIn(secret_memo, msg)
+
+                # 2. Unsupported export columns -> differentiated German guidance, no leak
+                unsupported = f'Girokonto;{A}\nBuchungsdatum;Unbekannt\n02.01.2025;-10,00;{secret_memo}\n'.encode('utf-8-sig')
+                with self.assertRaises(HTTPError) as err:
+                    call('/review/import', unsupported, token)
+                self.assertEqual(err.exception.code, 400)
+                msg = json.loads(err.exception.read())['error']
+                err.exception.close()
+                self.assertIn('Exportformat, Konto oder Buchungskopf nicht unterstützt', msg)
+                self.assertIn('Kreditkarten', msg)
+                self.assertNotIn(A, msg)
+                self.assertNotIn(secret_memo, msg)
+
+                # 3. Undecodable bytes -> differentiated encoding guidance
+                with self.assertRaises(HTTPError) as err:
+                    call('/review/import', b'Girokonto;\x81\x8d\x8f\n', token)
+                self.assertEqual(err.exception.code, 400)
+                msg = json.loads(err.exception.read())['error']
+                err.exception.close()
+                self.assertIn('UTF-8 oder Windows-1252', msg)
+
+                # Ledger bookings unchanged after all failed imports
+                self.assertEqual(len(call('/review/state')['rows']), 1)
+
+                # 4. Partially malformed file imports valid booking and returns safe row-error warning
+                partial = modern(A, dated('-15', 4, party='Gültig', memo='OK'), dated('-12,345', 5, party='Kaputt', memo=secret_memo))
+                res = call('/review/import', partial, token)
+                self.assertEqual(res['added'], 1)
+                self.assertEqual(res['errors'], 1)
+                self.assertIn('1 nicht unterstützte Buchungszeile', res['warning'])
+                self.assertIn('gültige Buchungen wurden übernommen', res['warning'])
+                self.assertNotIn(A, res['warning'])
+                self.assertNotIn(secret_memo, res['warning'])
+
+                # 5. Supported header with zero valid booking rows does not claim bookings were added
+                all_bad = modern(
+                    A,
+                    dated('-12,345', 7, party='Kaputt 1', memo=secret_memo),
+                    dated('ungueltig', 8, party='Kaputt 2', memo=secret_memo),
+                )
+                bad_res = call('/review/import', all_bad, token)
+                self.assertEqual(bad_res['added'], 0)
+                self.assertEqual(bad_res['errors'], 2)
+                self.assertIn('2 nicht unterstützte Buchungszeile', bad_res['warning'])
+                self.assertIn('keine neuen Buchungen übernommen', bad_res['warning'])
+                self.assertNotIn('gültige Buchungen wurden übernommen', bad_res['warning'])
+                self.assertNotIn(A, bad_res['warning'])
+                self.assertNotIn(secret_memo, bad_res['warning'])
+
+                # 6. Fully valid import returns errors=0 and warning=None
+                clean = call('/review/import', modern(A, dated('-20', 6, party='Sauber')), token)
+                self.assertEqual(clean['added'], 1)
+                self.assertEqual(clean['errors'], 0)
+                self.assertIsNone(clean['warning'])
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+
 
 if __name__=='__main__': unittest.main()
