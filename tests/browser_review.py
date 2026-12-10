@@ -384,10 +384,11 @@ const wait = async check => {{
     selectFiles(document.querySelector('#files'), [['partial.csv', partialCsv], ['broken.csv', brokenCsv]]);
     await wait(()=>{{
       const n = document.querySelector('#notice')?.textContent || '';
-      return n.includes('Import: 1 neu') && n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('broken.csv');
+      return n.includes('Import: 1 neu') && n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('Datei 2');
     }});
     const text = document.querySelector('#notice').textContent;
     if(!text.includes('Buchungskopf nicht gefunden')) throw Error('dashboard missing actionable error: ' + text);
+    if(text.includes('broken.csv') || text.includes('partial.csv')) throw Error('dashboard echoed filename: ' + text);
     if(text.includes('GEHEIMMEMO') || text.includes('DE99999999999999999999')) throw Error('dashboard leaked csv content');
     await wait(()=>document.body.textContent.includes('12,50'));
     document.body.dataset.browserResult = 'dashboard-import-ok';
@@ -397,10 +398,11 @@ const wait = async check => {{
   selectFiles(document.querySelector('#csv'), [['partial.csv', partialCsv], ['broken.csv', brokenCsv]]);
   await wait(()=>{{
     const n = document.querySelector('#notice')?.textContent || '';
-    return n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('broken.csv');
+    return n.includes('1 nicht unterstützte Buchungszeile(n) übersprungen') && n.includes('Datei 2');
   }});
   const text = document.querySelector('#notice').textContent;
   if(!text.includes('Buchungskopf nicht gefunden')) throw Error('assistant missing actionable error: ' + text);
+  if(text.includes('broken.csv') || text.includes('partial.csv')) throw Error('assistant echoed filename: ' + text);
   if(text.includes('GEHEIMMEMO') || text.includes('DE99999999999999999999')) throw Error('assistant leaked csv content');
   await wait(()=>document.querySelector('#progressPanel h2').textContent.includes('0 von 1'));
   document.body.dataset.browserResult = 'assistant-import-ok';

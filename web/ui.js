@@ -360,7 +360,7 @@ document.addEventListener('change',async e=>{
     const files=[...e.target.files];e.target.value='';if(!files.length)return;
     let added=0,dupes=0,open=0,failed=0,known=0,hidden=0,rowErrors=0,firstError='';
     const warnings=[];
-    for(const file of files){try{const r=await post('/api/import',file,{'X-Import-Name':encodeURIComponent(file.name)});added+=r.added;dupes+=r.duplicates;open+=r.review;known+=r.known?1:0;hidden+=r.trashed||0;rowErrors+=r.errors||0;if(r.warning)warnings.push(r.warning);}catch(err){failed++;firstError ||= `${file.name}: ${err.message}`;}}
+    for(let i=0;i<files.length;i++){const file=files[i];try{const r=await post('/api/import',file,{'X-Import-Name':encodeURIComponent(file.name)});added+=r.added;dupes+=r.duplicates;open+=r.review;known+=r.known?1:0;hidden+=r.trashed||0;rowErrors+=r.errors||0;if(r.warning)warnings.push(r.warning);}catch(err){failed++;firstError ||= (files.length>1?`Datei ${i+1}: ${err.message}`:err.message);}}
     const warnText=warnings.length?` · ${warnings.join(' ')}`:'';
     await load();notice(`Import: ${added} neu · ${dupes} Dubletten · ${open} zur Prüfung · ${known} bereits importierte Dateien${hidden?' · '+hidden+' bereits im Papierkorb (nicht reaktiviert)':''}${warnText}${failed?` · ${failed} fehlgeschlagen. ${firstError}`:'.'}`,!!(failed||rowErrors||warnings.length));return;
   }
