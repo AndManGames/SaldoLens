@@ -50,3 +50,4 @@ artifacts/
 .idea/
 .DS_Store
 Thumbs.db
+!docs/examples/dkb-girokonto-demo.csv
