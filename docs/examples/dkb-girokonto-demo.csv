@@ -1,0 +1,9 @@
+﻿Girokonto;DE00123456780000000001
+Zeitraum:;01.01.2025 - 31.01.2025
+Buchungsdatum;Wertstellung;Status;Zahlungspflichtige*r;Zahlungsempfänger*in;Verwendungszweck;Umsatztyp;IBAN;Betrag (€);Gläubiger-ID;Mandatsreferenz;Kundenreferenz
+02.01.2025;02.01.2025;Gebucht;Musterbetrieb Nord GmbH;Max Mustermann;Gehalt Januar 2025;Eingang;DE00123456780000000002;2.850,00;;;
+03.01.2025;03.01.2025;Gebucht;Max Mustermann;Wohnungsbau Musterstraße 12;Miete Januar 2025;Ausgang;DE00123456780000000003;-890,50;DE98ZZZ09999999999;MREF-MIETE-01;
+06.01.2025;06.01.2025;Gebucht;Max Mustermann;Bäckerei Müller & Söhne;"Einkauf; Brot & Brötchen; Beleg 42";Ausgang;DE00123456780000000004;-18,45;;;
+10.01.2025;10.01.2025;Gebucht;Max Mustermann;Stadtwerke Süd GmbH;"Abschlag Strom; Tarif Öko; Kundennummer ""MUSTER-01""";Ausgang;DE00123456780000000005;-49,90;DE98ZZZ09999999998;MREF-STROM-01;
+15.01.2025;15.01.2025;Gebucht;Öko-Markt Grün;Max Mustermann;Erstattung Pfand & Gutschrift;Eingang;DE00123456780000000006;12,30;;;
+20.01.2025;20.01.2025;Gebucht;Max Mustermann;Verkehrsverbund Übungsstadt;Monatskarte Nahverkehr;Ausgang;DE00123456780000000007;-74,20;;;

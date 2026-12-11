@@ -314,6 +314,35 @@ class DuplicateDecisionPersistenceTests(unittest.TestCase):
                     "JOIN sources AS s ON s.id = r.source_id WHERE s.name = 'third.csv'"
                 )], [('overlap', initial['Unique overlap'])])
 
+    def test_synthetic_dkb_demo_fixture_imports_cleanly_and_is_idempotent(self):
+        fixture = Path(__file__).resolve().parents[1] / 'docs' / 'examples' / 'dkb-girokonto-demo.csv'
+        blob = fixture.read_bytes()
+        self.assertTrue(blob.startswith(BOM_UTF8))
+
+        with closing(open_ledger(':memory:')) as db:
+            self.assertTrue(import_source(db, fixture.name, blob))
+            self.assertFalse(import_source(db, 'copy-of-demo.csv', blob))
+
+            source = db.execute('SELECT format, encoding, period_start, period_end FROM sources').fetchone()
+            self.assertEqual(tuple(source), ('modern', 'utf-8-sig', '2025-01-01', '2025-01-31'))
+
+            bookings = list(db.execute(
+                'SELECT day, cents, party, memo FROM bookings ORDER BY day, id'
+            ))
+            self.assertEqual(len(bookings), 6)
+            self.assertEqual(
+                summary(db)['rows'],
+                {'booking': 6, 'overlap': 0, 'suspect': 0, 'error': 0, 'blank': 0},
+            )
+
+            parties = {row['party'] for row in bookings}
+            memos = {row['memo'] for row in bookings}
+            self.assertIn('Bäckerei Müller & Söhne', parties)
+            self.assertIn('Stadtwerke Süd GmbH', parties)
+            self.assertIn('Abschlag Strom; Tarif Öko; Kundennummer "MUSTER-01"', memos)
+            self.assertIn('Einkauf; Brot & Brötchen; Beleg 42', memos)
+            self.assertEqual(sum(row['cents'] for row in bookings), 182925)
+
 
 if __name__ == '__main__':
     unittest.main()
