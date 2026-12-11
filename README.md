@@ -54,9 +54,10 @@ Beispiel mit erfundenen Daten: Enthält dein erster Export nur eine gebuchte Zah
 
 Zum Ausprobieren in einer frischen, wegwerfbaren Testinstallation liegt unter [`docs/examples/dkb-girokonto-demo.csv`](docs/examples/dkb-girokonto-demo.csv) ein vollständig synthetischer moderner DKB-Girokonto-Export mit fiktiven Kontodaten, Umlauten und Semikolons in Anführungszeichen bereit:
 
-1. Starte SaldoLens in einem leeren Testordner (`py -3.14 app.py --init`, danach `py -3.14 app.py`).
-2. Importiere über **CSV importieren** die Datei `docs/examples/dkb-girokonto-demo.csv`.
-3. Es werden genau **6 Buchungen** übernommen (bei erneutem Import derselben Datei bleiben es 6 Buchungen).
+1. Klone oder entpacke eine **eigene, frische Kopie** des SaldoLens-Quellcodes (inkl. `app.py` und `docs/examples/dkb-girokonto-demo.csv`) in einen separaten Testordner — ein bloßer Wechsel des Arbeitsverzeichnisses trennt den Bestand nicht, da `.finance-review/review.sqlite3` neben der jeweiligen Quellcode-Kopie liegt.
+2. Führe in dieser frischen Kopie `py -3.14 app.py --init` aus und starte die Demo mit `py -3.14 app.py`. Läuft bereits eine andere SaldoLens-Instanz, beende sie vorher oder starte die Demo auf einem anderen Port (z. B. `py -3.14 app.py --port 8766`) und öffne die vom Demo-Prozess ausgegebene URL im Browser.
+3. Importiere über **CSV importieren** die Datei `docs/examples/dkb-girokonto-demo.csv` aus derselben Kopie.
+4. Es werden genau **6 Buchungen** übernommen (bei erneutem Import derselben Datei bleiben es 6 Buchungen). Danach kannst du den kompletten Testordner einfach löschen.
 
 Fehlende Exportmonate bedeuten nicht null Umsatz. Automatische Kategorien und erkannte Verträge sind Hinweise, keine bestätigten Zuordnungen.
 
