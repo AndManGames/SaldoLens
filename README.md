@@ -52,6 +52,12 @@ Beide Formate verwenden **Semikolon und EUR**. Beim aktuellen Format werden nur 
 
 Beispiel mit erfundenen Daten: Enthält dein erster Export nur eine gebuchte Zahlung über 12,34 € an den Testladen, erscheint eine neue Buchung. Beim erneuten Import derselben Datei bleibt es bei einer Buchung. [Datenschutz und Sicherheit](#datenschutz-und-sicherheit).
 
+Zum Ausprobieren in einer frischen, wegwerfbaren Testinstallation liegt unter [`docs/examples/dkb-girokonto-demo.csv`](docs/examples/dkb-girokonto-demo.csv) ein vollständig synthetischer moderner DKB-Girokonto-Export mit fiktiven Kontodaten, Umlauten und Semikolons in Anführungszeichen bereit:
+
+1. Starte SaldoLens in einem leeren Testordner (`py -3.14 app.py --init`, danach `py -3.14 app.py`).
+2. Importiere über **CSV importieren** die Datei `docs/examples/dkb-girokonto-demo.csv`.
+3. Es werden genau **6 Buchungen** übernommen (bei erneutem Import derselben Datei bleiben es 6 Buchungen).
+
 Fehlende Exportmonate bedeuten nicht null Umsatz. Automatische Kategorien und erkannte Verträge sind Hinweise, keine bestätigten Zuordnungen.
 
 ## Optional: lokale KI mit Ollama
