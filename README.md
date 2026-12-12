@@ -107,6 +107,19 @@ Beiträge sind willkommen! GitHub-Issues, Pull Requests und Reviews werden auf E
 
 Der Quellcode steht unter der [MIT-Lizenz](LICENSE). Ollama und Modelle sind nicht enthalten und behalten ihre eigenen Lizenzen.
 
-## English overview
+## English quickstart for contributors
 
-SaldoLens is a German-language, Windows-first personal finance dashboard. It imports two tested DKB current-account CSV formats into local SQLite. Run `py -3.14 app.py --init` once, then `py -3.14 app.py` and open [localhost:8765](http://localhost:8765). Optional AI suggestions use local Ollama. English contributions are welcome; never attach real financial data.
+SaldoLens is a local, German-language, Windows-first personal finance dashboard. The application UI stays in German; contributor docs, issues, and pull requests are in English.
+
+- **Requirements:** [Python 3.14](https://www.python.org/downloads/windows/) on Windows and a modern browser. No third-party Python packages are required, and [local Ollama](#optional-lokale-ki-mit-ollama) is optional.
+- **Supported input:** Only the two tested DKB current-account (*Girokonto*) EUR CSV formats are supported — see the [German import guide](#dkb-import-formate-und-grenzen) for details.
+- **Run locally** in a fresh, disposable checkout folder (PowerShell):
+
+  ```powershell
+  py -3.14 app.py --init  # once only: create an empty local ledger
+  py -3.14 app.py         # normal startup (use --port 8766 if 8765 is busy)
+  ```
+
+  Then open **[http://localhost:8765](http://localhost:8765)**. To try an import safely, use the fully synthetic fixture [`docs/examples/dkb-girokonto-demo.csv`](docs/examples/dkb-girokonto-demo.csv) in that separate test copy.
+- **Safety rules:** Never run contributor work against real banking data or commit/attach personal CSVs, SQLite databases, or backups, and do **not** run `--init` against an existing ledger.
+- **Full German user guide:** [Schnellstart](#schnellstart-unter-windows) · [DKB-Import](#dkb-import-formate-und-grenzen) · [Ollama](#optional-lokale-ki-mit-ollama) · [Datenschutz & Sicherheit](#datenschutz-und-sicherheit) · [Contributing guide](CONTRIBUTING.md)
