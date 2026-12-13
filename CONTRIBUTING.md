@@ -18,7 +18,7 @@ You do not need a German bank account to contribute. Use synthetic data for ever
 ## Development workflow
 
 1. Choose an issue and mention it in your pull request. External contributors should fork the repository and create a topic branch.
-2. For first-time local setup (`py -3.14 app.py --init` once in a disposable checkout, then `py -3.14 app.py` at `http://localhost:8765`), see the [English quickstart for contributors](README.md#english-quickstart-for-contributors). Never run against real banking data or reinitialize an existing ledger.
+2. For first-time local setup (`py -3.14 app.py --init` once in a disposable checkout, then `py -3.14 app.py` and open the printed URL, default `http://localhost:8765`), see the [English quickstart for contributors](README.md#english-quickstart-for-contributors). Never run against real banking data or reinitialize an existing ledger.
 3. Keep the scope small; describe what changed, why it is needed, and how you tested it.
 4. Run the existing tests using a fresh or temporary **synthetic** dataset. Never use your personal banking data for contributor work.
 5. Open a pull request against `main`. CI and maintainer review are required before merging. Do not expect write or merge access.

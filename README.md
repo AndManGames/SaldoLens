@@ -120,6 +120,6 @@ SaldoLens is a local, German-language, Windows-first personal finance dashboard.
   py -3.14 app.py         # normal startup (use --port 8766 if 8765 is busy)
   ```
 
-  Then open **[http://localhost:8765](http://localhost:8765)**. To try an import safely, use the fully synthetic fixture [`docs/examples/dkb-girokonto-demo.csv`](docs/examples/dkb-girokonto-demo.csv) in that separate test copy.
+  Then open the URL printed by that process in your browser (default: **[http://localhost:8765](http://localhost:8765)**). To try an import safely, use the fully synthetic fixture [`docs/examples/dkb-girokonto-demo.csv`](docs/examples/dkb-girokonto-demo.csv) in that separate test copy.
 - **Safety rules:** Never run contributor work against real banking data or commit/attach personal CSVs, SQLite databases, or backups, and do **not** run `--init` against an existing ledger.
 - **Full German user guide:** [Schnellstart](#schnellstart-unter-windows) · [DKB-Import](#dkb-import-formate-und-grenzen) · [Ollama](#optional-lokale-ki-mit-ollama) · [Datenschutz & Sicherheit](#datenschutz-und-sicherheit) · [Contributing guide](CONTRIBUTING.md)
